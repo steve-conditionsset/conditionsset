@@ -1,32 +1,92 @@
 # Conditions Set — Seven-day snowfall grid
 
-Conditions Set displays new snowfall forecasts at twelve Mountain West locations.
-A Python job writes one provider-independent snapshot. The website serves that
-snapshot to every visitor without a database, server-side application or framework.
+[Conditions Set](https://conditions-set.com/) helps people find a place and date
+worth a closer look. The live grid compares forecast **new snowfall in inches**
+at twelve [Mountain West locations](docs/locations.md) using the National Weather
+Service (NWS). It covers the Mountain date of the refresh and the next six dates.
 
-This checkout uses National Weather Service forecasts. No weather API key is
-needed. Local commands do not publish anything.
+The V2 grid reads a [version 3 forecast snapshot](docs/data-format.md).
+A scheduled Python job retrieves the forecasts and publishes one static site to
+Cloudflare Pages. Visitors read the same [forecast JSON](https://conditions-set.com/data/forecast.json).
+Their visits add no weather API requests. No weather API key, database or application
+server is required.
 
-## Preview actual forecasts
+## Reading the grid
 
-Use Python 3.12 or newer. On Windows, install the timezone database if needed
-with `python -m pip install -r requirements.txt`.
+Rows stay in geographic order across Utah, Wyoming, Colorado and New Mexico.
+Read down a date to compare places or across a row to follow a storm. On narrow
+screens, swipe or use the arrows to move every row together. Location names
+and date headers stay visible. Select a cell to highlight its row and column
+and see the amount, local threshold, exact hours, NWS update time and source link.
+
+| Mark | Meaning |
+| --- | --- |
+| `0` | No new snow forecast during the covered hours |
+| Snowflake | More than zero and less than one inch |
+| Numbered circle | Rounded inches, sized using the unrounded amount |
+| Asterisk | Partial coverage. It appears on the date when all locations are partial, otherwise on individual amounts. |
+| Dash | No usable total for the date |
+
+A 6-inch forecast earns a large circle at La Sal Mountains, Ski Santa Fe and
+Ski Apache, and a medium one at the other nine locations. The local scale
+changes only the circle size. The grid replaces the ranked two-day cards,
+traffic-light signals and clearing flags.
+
+Each 24-hour window begins at 06:00 UTC so six-hour NWS totals stay intact.
+In Mountain Standard Time it runs from 11 PM the previous night to 11 PM on
+the date shown. During daylight saving time it runs midnight to midnight.
+On clock-change weekends, check the displayed start and end times. A partial
+day counts only the continuous hours available, some of which may have passed.
+
+## How the provider adapters work
+
+1. [Location configuration](config/locations.json) sets each point, label,
+   timezone, row order, circle thresholds and `weather_provider`. The
+   [refresh job](conditions/refresh.py) selects the registered adapter for that row.
+2. The [NWS adapter](conditions/nws.py) resolves coordinates through `/points`
+   and follows `forecastGridData`. It caches only the coordinate mappings for
+   up to 30 days in `.local/nws-points.json`. A changed point, a changed timezone
+   or an expired or missing grid link triggers a fresh lookup. Every run fetches
+   the forecasts again.
+3. The adapter reads [NWS grid data](https://weather-gov.github.io/api/gridpoints)
+   from `snowfallAmount` and preserves each interval’s timing and
+   [new snow depth](https://digital.weather.gov/staticpages/definitions.php)
+   in millimeters. Conditions Set uses no liquid-to-snow ratio or change in
+   snow depth on the ground.
+4. The [shared processor](conditions/forecast.py) checks intervals, adds new
+   snow for each window and divides by 25.4 once. An internal gap or a positive
+   amount that would need to be split across a boundary gives an unavailable
+   total. The [browser](site/app.mjs) renders the common snapshot independently
+   of each provider’s API format.
+
+**Adding a source.** NWS is the only active adapter. A new adapter implements
+`fetch(location)` and returns a `SourceForecast` with attribution, update and
+retrieval times, and a list of `SnowInterval` records. Each record carries
+timezone-aware boundaries and new snow in millimeters, or `None` for unknown.
+Verify the source’s units and time periods, register its factory in `PROVIDERS`,
+and select it in the location configuration. Test real examples, missing data,
+overlaps and day boundaries against the [shared format](docs/data-format.md)
+before deploying. There is no automatic fallback to OpenWeather.
+
+## Preview and test locally
+
+Run from the repository root with Python 3.12 and Node.js 22. On Windows,
+install timezone data with `python -m pip install -r requirements.txt`.
+These commands do not publish.
+
+### Real NWS forecasts
 
 ```powershell
 python -m scripts.preview --live
 python -m http.server 8766 --bind 127.0.0.1 --directory .local/nws-preview
 ```
 
-Open <http://127.0.0.1:8766/>. Run the first command again to refresh the data.
-Select a value to inspect its coverage, forecast period, update time and source.
-Use touch or the navigation arrows for more dates. With keyboard focus inside
-the grid, use arrow keys, Home or End to move, Enter or Space to select and
-Escape to clear.
+Open <http://127.0.0.1:8766/>. Rerun the first command to update the snapshot.
+For a single live check, `python -m conditions.refresh --verify-one` prints the
+Berthoud Pass forecast without replacing the site data. A full
+`python -m conditions.refresh` writes the ignored `site/data/forecast.json`.
 
-To check only Berthoud Pass, run `python -m conditions.refresh --verify-one`.
-A full `python -m conditions.refresh` writes `site/data/forecast.json` locally.
-
-## Tests and fictional data
+### Offline tests and fictional forecasts
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -35,69 +95,37 @@ python -m scripts.preview --scenario storm
 python -m http.server 8765 --bind 127.0.0.1 --directory .local/preview
 ```
 
-Open <http://127.0.0.1:8765/>. The clearly labeled fictional preview can
-also use `--scenario quiet` or `--scenario compare`. These commands use no
-weather service and keep fictional files separate from the real preview.
+Open <http://127.0.0.1:8765/>. Use `--scenario quiet` for a quiet week or
+`--scenario compare` for identical amounts across both local scales. Each
+fictional preview has a visible label and a separate folder from the live data.
+With focus in the grid, use arrow keys, Home or End to move, Enter or Space to
+select, and Escape to clear the selection.
 
-## Data and daily windows
+## Production refresh and recovery
 
-- [Location configuration](config/locations.json) defines the coordinates,
-  source, order, labels, timezone and local circle thresholds for each area.
-- The [NWS adapter](conditions/nws.py) looks up the grid for each coordinate,
-  caches mappings for 30 days in ignored `.local/nws-points.json` and checks
-  for moved or missing mappings. The cache contains no weather data.
-- The [forecast processor](conditions/forecast.py) aggregates physical new snow
-  into seven consecutive windows. It uses no snow-to-liquid model. Each 24-hour
-  window starts at 06 UTC to preserve whole forecast blocks. Partial days have
-  an asterisk. Unavailable totals display as a dash.
-- Zero displays as 0, positive amounts below 1 inch as a snowflake, and larger
-  amounts as rounded inches. Actual unrounded amounts determine circle sizes.
-- The [version 3 format](docs/data-format.md) separates source update times
-  from retrieval times. It no longer needs two-day or clearing calculations.
-  A failed refresh preserves the last successful snapshot.
+[Daily forecast and publish](.github/workflows/refresh.yml) runs from `main`
+at 08:17 UTC daily (1:17 AM MST or 2:17 AM MDT). Start times can vary.
+NWS updates its forecasts independently. The header shows the latest retrieval
+and each selected cell shows its source update. The browser checks for data
+older than 36 hours on load, every minute and when the tab changes visibility.
 
-## Deployment — GitHub Actions + Cloudflare Pages
+- [Push and pull request checks](.github/workflows/check.yml) run the tests.
+  Publishing is a separate scheduled or manual action.
+- [Verify one live forecast](.github/workflows/verify-one.yml) checks Berthoud
+  Pass without publishing. To release, run **Daily forecast and publish** from
+  `main`. It runs tests, validates all twelve forecasts and uploads `site/`
+  to the `conditionsset` Cloudflare Pages Direct Upload project using Wrangler.
+- GitHub Actions needs the secrets `CLOUDFLARE_API_TOKEN` (Pages Edit for the
+  intended account) and `CLOUDFLARE_ACCOUNT_ID`, plus the repository variable
+  `CLOUDFLARE_PROJECT_NAME` set to `conditionsset`.
+- If retrieval or validation fails, the previous publication stays live. This
+  includes invalid units, overlapping intervals or any location with no complete
+  day. Inspect the failed step, resolve the cause and rerun the workflow. Check
+  the public dates, retrieval time and cells against the [launch checklist](docs/launch-checklist.md).
 
-Repository: https://github.com/steve-conditionsset/conditionsset
+## Scope
 
-The Cloudflare Pages Direct Upload project is named `conditionsset`. Credentials
-are not bundled with this checkout. The steps below also document rebuilding the setup.
-
-1. Use the GitHub repository `steve-conditionsset/conditionsset`, with default branch `main`.
-   Use a private repository if you prefer; confirm your Actions allowance before enabling
-   scheduled runs. Push this source, excluding the reference workbook and local state.
-2. In Cloudflare, use the **Pages Direct Upload** project named `conditionsset`, with
-   production branch `main`. Use **Workers & Pages → Create application → Pages →
-   Direct Upload**, rather than creating a Worker or Git-integrated project.
-3. Add GitHub repository Actions secrets:
-   - `CLOUDFLARE_API_TOKEN`: a token with Cloudflare Pages Edit for the intended account.
-   - `CLOUDFLARE_ACCOUNT_ID`: that account's identifier.
-4. Add repository Actions variable `CLOUDFLARE_PROJECT_NAME` = `conditionsset`
-   (or the actual available project name).
-5. Run **Verify one live forecast** from the Actions tab first. This makes one Berthoud
-   Pass request, validates it, and prints only its calculated result; it does not publish.
-   Then run **Daily forecast and publish** manually. It runs tests,
-   retrieves and validates all locations, then uses Wrangler to upload `site/`.
-   This creates the first populated deployment; inspect the workflow's returned Pages URL.
-6. Verify all 84 cells against the published JSON. Check the forecast period, last
-   successful update, date navigation, selection, attribution and mobile layout
-   on the Pages domain and the custom domain.
-
-The schedule is `17 8 * * *` UTC, approximately 02:17 MDT / 01:17 MST. GitHub schedules
-are best-effort and can be delayed. They run from the default branch. Scheduled workflows
-in public repositories can be disabled after 60 days without repository activity;
-GitHub's normal workflow status is sufficient for this MVP, without another monitoring service.
-
-The deployment workflow does not run on pull requests, commit forecast updates, or deploy
-fictional previews. A separate check workflow tests pushes and pull requests without secrets.
-Weather API access happens only within the Python refresh job, never in site visitors' browsers.
-
-## Limitations
-
-Forecasts apply to representative grid areas. Actual snowfall can vary with
-terrain and elevation. Conditions Set does not assess avalanche danger,
-terrain suitability, resort operations or access. See [locations](docs/locations.md)
-for the points and [the NWS gridpoint documentation](https://weather-gov.github.io/api/gridpoints)
-for information on the underlying forecasts.
-
-Historical V1 deployment notes in `docs/` describe the previous provider and layout.
+These forecasts represent selected mountain points. Actual snowfall varies by
+terrain and elevation. Conditions Set does not assess skiing safety, snowpack
+stability, access or resort operations. Avalanche information, observed snow
+depth and mapping remain outside the live grid.
