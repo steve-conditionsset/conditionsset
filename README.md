@@ -1,14 +1,15 @@
-# Conditions Set
+# Conditions Set — Seven-day snowfall grid
 
-A small winter forecast comparison: twelve fixed mountain areas, their snowiest
-two-day windows, and a separate post-storm clearing indicator. Python retrieves
-OpenWeather One Call 3.0 once daily; static HTML/CSS/JavaScript displays saved JSON.
+Conditions Set compares seven daily snowfall forecasts across twelve fixed mountain
+areas in Utah, Wyoming, Colorado and New Mexico.
+Python processes OpenWeather One Call 3.0 daily data. Static HTML/CSS/JavaScript
+displays one saved version 2 JSON snapshot.
 There is no database, application server, frontend framework, or browser weather key.
 
-Live website: https://conditionsset.pages.dev/
+Visit [Conditions Set](https://conditions-set.com/) or the [Pages domain](https://conditionsset.pages.dev/).
 
 The first live verification and deployment passed on October 23, 2026. Daily updates
-are enabled; three consecutive scheduled runs are still required for launch acceptance.
+are enabled. The launch checklist tracks evidence of scheduled runs and published timestamps.
 
 ## Run locally
 
@@ -30,8 +31,17 @@ python -m scripts.preview
 python -m http.server 8765 --bind 127.0.0.1 --directory .local/preview
 ```
 
-Open <http://127.0.0.1:8765>. Preview data is confined to ignored `.local/preview`;
-the production workflow never invokes the preview script.
+Open <http://127.0.0.1:8765>. The default example follows a traveling storm.
+Run `python -m scripts.preview --scenario quiet` or `python -m scripts.preview --scenario compare`
+and reload the page to inspect a quiet week or equal snowfall across all areas.
+Run `python -m scripts.preview` to return to the storm. The examples stay in
+ignored `.local/preview` and make no weather requests.
+
+Swipe the dates or use the navigation arrows on narrow screens. Select a cell
+for its area, date, snowfall and local size threshold. With keyboard focus in
+the grid, use arrow keys, Home or End to move, Enter or Space to select,
+and Escape to clear. Verify that the dates stay aligned with all 12 rows as
+the display changes size.
 
 For real weather, set `OPENWEATHER_API_KEY` in your terminal environment using your
 existing key. Never put its value in code, chat, a command argument, or a committed file.
@@ -51,9 +61,13 @@ print request URLs or response bodies. Raw responses are not saved.
 ## Rules
 
 - Today and the following six days in `America/Denver`, including DST changes.
-- Greatest of six adjacent two-day snow totals; earliest pair wins ties.
 - Snow inches = OpenWeather `daily.snow` millimeters / 25.4. No snow ratios.
-- Green at 12 inches; yellow at 2 to under 12; neutral below 2. Never red.
+- Daily cells show 0, a snowflake below 1 inch, or rounded inches. Circle sizes
+  increase at 1, 2, 6 and 12 inches. The La Sal Mountains, Ski Santa Fe and Ski
+  Apache start one size larger at 1 inch and reach the largest size at 6 inches.
+- The V1 summary remains in the data only. It selects the greatest of six
+  adjacent two-day snow totals, with the earliest pair winning ties.
+  It uses green at 12 inches, yellow at 2 to under 12 and neutral below 2.
 - Thresholds precede display rounding; backend decimal arithmetic protects exact boundaries.
 - Green storms can have a separate clearing flag on the following calendar day:
   clouds ≤25%, wind ≤15 mph, precipitation probability ≤20%, no forecast rain/snow.
@@ -70,7 +84,7 @@ Configuration: `config/locations.json`. Calculation rules: `conditions/forecast.
 Retrieval: `conditions/retrieval.py`. Orchestration: `conditions/refresh.py`.
 Presentation: `site/`. Public data contract: [docs/data-format.md](docs/data-format.md).
 
-## First deployment: GitHub Actions + Cloudflare Pages
+## Deployment — GitHub Actions + Cloudflare Pages
 
 Repository: https://github.com/steve-conditionsset/conditionsset
 
@@ -94,8 +108,9 @@ are not bundled with this checkout. The steps below also document rebuilding the
    Then run **Daily forecast and publish** manually. It runs tests,
    retrieves and validates all locations, then uses Wrangler to upload `site/`.
    This creates the first populated deployment; inspect the workflow's returned Pages URL.
-6. Verify cards, dates, clearing flags, last-update time, attribution, and mobile layout.
-   Keep the default `pages.dev` address; no domain or analytics setup is needed.
+6. Verify all 84 cells against the published JSON. Check the forecast period, last
+   successful update, date navigation, selection, attribution and mobile layout
+   on the Pages domain and the custom domain.
 
 The schedule is `17 8 * * *` UTC, approximately 02:17 MDT / 01:17 MST. GitHub schedules
 are best-effort and can be delayed. They run from the default branch. Scheduled workflows

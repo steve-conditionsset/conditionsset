@@ -38,6 +38,20 @@ class ForecastTests(unittest.TestCase):
         self.assertEqual(result["storm_start"], "2026-10-23")
         self.assertEqual(result["bluebird_date"], "2026-10-25")
 
+    def test_seven_daily_amounts_preserve_precision_and_exclude_eighth_day(self):
+        self.set_snow([0, 1.27, 25.4, 50.799, 50.8, 152.4, 304.8, 900])
+        # Provider order must not influence the date labels.
+        self.response["daily"].reverse()
+        result = self.calculate()
+        daily = result["daily"]
+        self.assertEqual([d["date"] for d in daily],
+                         [(TODAY + timedelta(days=i)).isoformat() for i in range(7)])
+        for day, expected in zip(daily, [0, 0.05, 1, 50.799 / 25.4, 2, 6, 12]):
+            self.assertAlmostEqual(day["snowfall_inches"], expected, places=12)
+        self.assertLess(daily[3]["snowfall_inches"], 2)
+        self.assertEqual(result["snowfall_inches"], 18)
+        self.assertEqual(result["storm_start"], daily[-2]["date"])
+
     def test_thresholds_before_rounding(self):
         for mm, signal in [(50.799, "neutral"), (50.8, "yellow"),
                            (304.799, "yellow"), (304.8, "green")]:
@@ -115,6 +129,8 @@ class ForecastTests(unittest.TestCase):
                     day["dt"] = datetime(local.year, local.month, local.day, 12, tzinfo=TIMEZONE).timestamp()
                 result = calculate_location(self.location, self.response, start)
                 self.assertEqual(result["storm_end"], (start + timedelta(days=1)).isoformat())
+                self.assertEqual([d["date"] for d in result["daily"]],
+                                 [(start + timedelta(days=i)).isoformat() for i in range(7)])
         # UTC October 24 still belongs to October 23 in Denver.
         response = json.loads(FIXTURE.read_text())
         result = build_dataset([self.location], lambda _: response,
@@ -124,6 +140,9 @@ class ForecastTests(unittest.TestCase):
     def test_sort_and_twelve_locations(self):
         locations = load_locations()
         dataset = build_dataset(locations, lambda _: self.response, GENERATED)
+        self.assertEqual(dataset["schema_version"], 2)
+        self.assertTrue(all(len(place["daily"]) == 7 for place in dataset["locations"]))
+        self.assertEqual(dataset["locations"][0]["daily"][2]["snowfall_inches"], 0)
         self.assertEqual(len(dataset["locations"]), 12)
         self.assertEqual([x["name"] for x in dataset["locations"]], sorted(x["name"] for x in locations))
         def fetch(location):

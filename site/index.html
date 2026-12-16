@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Find fresh snow across the Mountain West. Compare the best two-day snowfall forecasts for twelve mountain areas.">
+  <meta name="description" content="Compare seven days of forecast snowfall across twelve Mountain West areas.">
   <meta name="theme-color" content="#262626">
-  <title>Conditions Set — Mountain West fresh snow outlook</title>
+  <title>Conditions Set — Daily snowfall outlook</title>
   <link rel="icon" href="./mountain.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./fonts.css">
   <link rel="stylesheet" href="./styles.css">
@@ -13,39 +13,69 @@
 </head>
 <body>
   <a class="skip-link" href="#outlook">Skip to the forecast</a>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" class="symbols">
+    <symbol id="flake" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path id="branch" d="M12 1v22 M8.5 4l3.5 3.5L15.5 4 M8.5 20l3.5-3.5 3.5 3.5"/>
+        <use href="#branch" transform="rotate(60 12 12)"/>
+        <use href="#branch" transform="rotate(120 12 12)"/>
+      </g>
+    </symbol>
+  </svg>
   <div class="page">
     <header class="masthead">
-      <h1><a class="brand" href="./" aria-label="Conditions Set home">Conditions Set</a></h1>
+      <h1><a href="./">Conditions Set</a></h1>
+      <span id="example-warning" hidden>Fictional preview</span>
     </header>
     <main>
       <section id="outlook" aria-labelledby="outlook-title" aria-busy="true">
         <div class="outlook-heading">
-          <h2 id="outlook-title">Forecast period loading…</h2>
-          <p id="updated">Loading forecast…</p>
+          <div>
+            <h2 id="outlook-title">Forecast period loading…</h2>
+            <p id="updated"></p>
+          </div>
+          <div id="navigation" hidden>
+            <button id="previous" aria-label="Show earlier dates" aria-controls="rows" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+            </button>
+            <button id="next" aria-label="Show later dates" aria-controls="rows">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+            </button>
+          </div>
         </div>
-        <p id="example-warning" class="notice example" hidden><strong>Illustrative preview.</strong> These are fictional forecasts, not current weather data.</p>
         <p id="stale-warning" class="notice" role="status" hidden><strong>Forecast update overdue.</strong> These results are more than 36 hours old. Dates and amounts may no longer reflect the latest forecast.</p>
-        <p id="load-message" class="load-message" role="status">Finding the latest published outlook…</p>
-        <ol id="locations" class="locations" aria-label="States ranked by their snowiest mountain area, then areas within each state by two-day forecast snowfall"></ol>
+        <p id="load-message" role="status">Loading the forecast…</p>
         <noscript><p class="notice">Enable JavaScript to view the published forecast comparison.</p></noscript>
-        <div class="forecast-notes">
-          <p class="sort-note">states ranked by snowiest area, areas by two-day snowfall</p>
-          <div class="legend" aria-label="Snowfall signal thresholds">
-            <span><i class="dot green" aria-hidden="true"></i>Significant: 12″+</span>
-            <span><i class="dot yellow" aria-hidden="true"></i>Moderate: 2–&lt;12″</span>
-            <span><i class="dot neutral" aria-hidden="true"></i>No notable snow: &lt;2″</span>
+        <div id="forecast" hidden>
+          <p id="keys" class="sr-only">Use arrow keys to move between areas and dates. Press Enter or Space for details and Escape to clear.</p>
+          <div id="grid" role="grid" aria-label="Daily forecast snowfall in inches" aria-describedby="keys">
+            <div id="dates" class="line" role="row">
+              <div role="columnheader" class="area">Daily snow (in)</div>
+            </div>
+            <div id="rows" role="rowgroup" tabindex="-1"></div>
+          </div>
+          <div class="below-grid">
+            <div id="detail" hidden>
+              <div id="reading" role="status" aria-atomic="true"></div>
+              <button id="close" aria-label="Clear selection">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg>
+              </button>
+            </div>
+            <div class="legend">
+              <div><span class="key-zero">0</span> No snow
+                <svg class="flake" aria-hidden="true"><use href="#flake"/></svg> Under 1 inch</div>
+              <p>Numbers show inches. Size reflects local thresholds.</p>
+            </div>
           </div>
         </div>
       </section>
 
       <section class="method" aria-labelledby="method-title">
         <h2 id="method-title">How to Read the Outlook</h2>
-        <div class="method-copy">
-          <p>Each area shows its snowiest pair of consecutive days within today and the next six days. Totals use daily forecasts, so today’s amount can include hours already elapsed. Dates are in Mountain time.</p>
-          <p>A clearing flag follows a significant storm: the next day has cloud cover at or below 25%, wind at or below 15 mph, precipitation probability at or below 20%, and no forecast rain or snow.</p>
-          <p>Forecast snowfall uses OpenWeather’s daily snow in millimeters, divided by 25.4 for inches. Each point represents a broader mountain area; actual snowfall varies with elevation and terrain.</p>
-          <p class="safety"><strong>Conditions Set identifies weather opportunities, not skiing safety or terrain suitability. It does not assess avalanche conditions, snowpack stability, resort operations, or access.</strong></p>
-        </div>
+        <p>Read down a date to compare areas, or across a row to follow a storm. Select any amount for its daily forecast and local threshold. On smaller screens, swipe the dates or use the arrows to move through the week.</p>
+        <p>In the La Sal Mountains, at Ski Santa Fe and at Ski Apache, medium circles start at 2″ and large circles at 6″. Everywhere else, medium starts at 6″ and large at 12″. Circle sizes use the forecast before rounding. These thresholds reflect local preferences.</p>
+        <p>The forecast covers today and the next six days in Mountain time. Today’s amount can include hours already elapsed. Daily snowfall uses OpenWeather’s snow in millimeters divided by 25.4. Each point represents a broader area. Actual snowfall varies with elevation and terrain.</p>
+        <p><strong>Conditions Set identifies weather opportunities, not skiing safety or terrain suitability. It does not assess avalanche conditions, snowpack stability, resort operations, or access.</strong></p>
       </section>
     </main>
     <footer>

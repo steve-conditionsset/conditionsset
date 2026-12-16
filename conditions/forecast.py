@@ -95,6 +95,11 @@ def calculate_location(location, response, today):
         "id": location["id"],
         "name": location["name"],
         "state": location["state"],
+        "daily": [
+            {"date": date.isoformat(),
+             "snowfall_inches": float(Decimal(str(days[date]["snow"])) / MM_PER_INCH)}
+            for date in dates
+        ],
         "storm_start": dates[best].isoformat(),
         "storm_end": dates[best + 1].isoformat(),
         "snowfall_inches": float(inches),
@@ -116,7 +121,7 @@ def build_dataset(locations, fetch, generated_at):
             raise ForecastError(f"{location['id']}: {error}") from None
     results.sort(key=lambda result: (-result["snowfall_inches"], result["name"].casefold()))
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at": generated_at.isoformat(),
         "timezone": "America/Denver",
         "evaluation_start": today.isoformat(),
