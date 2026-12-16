@@ -2,32 +2,8 @@
 export const STALE_HOURS = 36;
 const TIMEZONE = 'America/Denver';
 const STANDARD = [1, 2, 6, 12];
-const LOCAL = [1, 2, 6];
-const AREAS = [
-  ['powder-mountain', 'UT', 'Powder Mtn'],
-  ['little-cottonwood', 'UT', 'Little Cottonwood'],
-  ['la-sal-mountains', 'UT', 'La Sals', LOCAL],
-  ['jackson-hole', 'WY', 'Tetons'],
-  ['snowy-range', 'WY', 'Snowy Range'],
-  ['steamboat', 'CO', 'Steamboat'],
-  ['berthoud-pass', 'CO', 'Berthoud Pass'],
-  ['crested-butte', 'CO', 'Crested Butte'],
-  ['wolf-creek-pass', 'CO', 'Wolf Creek'],
-  ['taos', 'NM', 'Taos'],
-  ['ski-santa-fe', 'NM', 'Santa Fe', LOCAL],
-  ['ski-apache', 'NM', 'Ski Apache', LOCAL],
-];
-
-export function sortLocations(locations) {
-  const byId = new Map(locations.map(place => [place.id, place]));
-  return AREAS.map(([id, state, shortName, thresholds = STANDARD]) => {
-    const place = byId.get(id);
-    if (place?.state !== state) throw new Error('Expected forecast area missing.');
-    return { ...place, shortName, thresholds };
-  });
-}
-
 export function snowMark(inches, thresholds) {
+  if (inches === null) return { size: 'missing', label: '—', description: 'Forecast unavailable' };
   if (inches === 0) return { size: 'zero', label: '0', description: 'No snow' };
   if (inches < 1) return { size: 'trace', label: '❄', description: 'Under 1″' };
   // Work backwards from the largest category. The local scale starts at small.
@@ -41,6 +17,7 @@ export function snowMark(inches, thresholds) {
 }
 
 export function formatSnow(inches) {
+  if (inches === null) return 'Unavailable';
   if (inches > 0 && inches < 0.1) return '<0.1″';
   const rounded = Number(inches.toFixed(1));
   // Preserve the distinction between a near miss and a threshold in the detail strip.
@@ -73,34 +50,75 @@ function validDate(value) {
     && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
-function validSnow(value) {
-  return Number.isFinite(value) && value >= 0;
+export function formatTime(value) {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    timeZone: TIMEZONE, timeZoneName: 'short',
+  }).format(new Date(value));
+}
+
+export function coverageLabel(day) {
+  if (day.coverage === 'unavailable') return 'No usable forecast period';
+  const range = new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric', hour: 'numeric', timeZone: TIMEZONE,
+  }).formatRange(new Date(day.period_start), new Date(day.period_end));
+  return (day.coverage === 'partial' ? 'Partial' : 'Full day') + ' · ' + range + ' MT';
+}
+
+function validInstant(value) {
+  return typeof value === 'string' && /T.+(?:Z|[+-]\d\d:\d\d)$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+
+function validDay(day, date) {
+  if (day?.date !== date) return false;
+  if (day.coverage === 'unavailable') {
+    return day.snowfall_inches === null && day.period_start === null && day.period_end === null;
+  }
+  if (!Number.isFinite(day.snowfall_inches) || day.snowfall_inches < 0
+      || !validInstant(day.period_start) || !validInstant(day.period_end)) return false;
+  const start = Date.parse(day.period_start);
+  const end = Date.parse(day.period_end);
+  const boundary = Date.parse(date + 'T06:00:00Z');
+  if (start < boundary || end > boundary + 86400000 || end <= start) return false;
+  return day.coverage === (end - start === 86400000 ? 'complete' : 'partial');
+}
+
+function validSource(source) {
+  if (!source || typeof source.provider !== 'string' || !source.provider.trim()
+      || !validInstant(source.forecast_updated) || !validInstant(source.retrieved_at)) return false;
+  try {
+    return typeof source.provider_name === 'string' && source.provider_name.trim().length > 0
+      && [source.url, source.provider_url].every(url => url === null || new URL(url).protocol === 'https:');
+  } catch {
+    return false;
+  }
 }
 
 export function validateDataset(data) {
-  if (data?.schema_version !== 2 || data.timezone !== TIMEZONE
-      || typeof data.generated_at !== 'string' || !Number.isFinite(Date.parse(data.generated_at))
+  if (data?.schema_version !== 3 || data.timezone !== TIMEZONE || !validInstant(data.generated_at)
       || !validDate(data.evaluation_start) || !Array.isArray(data.locations)
-      || data.locations.length !== AREAS.length) {
+      || data.locations.length !== 12) {
     throw new Error('Invalid forecast.');
   }
-  // Use UTC only for arithmetic on date labels, never as a local midnight instant.
-  const day = new Date(data.evaluation_start + 'T00:00:00Z');
-  const dates = Array.from({ length: 7 }, () => {
-    const date = day.toISOString().slice(0, 10);
-    day.setUTCDate(day.getUTCDate() + 1);
-    return date;
-  });
+  const first = Date.parse(data.evaluation_start + 'T00:00:00Z');
+  const dates = Array.from({ length: 7 }, (_, i) => new Date(first + i * 86400000).toISOString().slice(0, 10));
   if (data.evaluation_end !== dates.at(-1)) throw new Error('Invalid forecast period.');
+  const ids = new Set();
   for (const place of data.locations) {
-    if (!place || typeof place.name !== 'string' || !place.name.trim()
-        || !validSnow(place.snowfall_inches) || !['green', 'yellow', 'neutral'].includes(place.signal)
-        || !validDate(place.storm_start) || !validDate(place.storm_end)
-        || (place.bluebird_date !== null && !validDate(place.bluebird_date))
+    if (!place || ['id', 'name', 'short_name', 'state', 'country'].some(key =>
+          typeof place[key] !== 'string' || !place[key].trim())
+        || ids.has(place.id) || place.timezone !== data.timezone || !validSource(place.source)
+        || !Array.isArray(place.snowfall_thresholds) || ![2, 3].includes(place.snowfall_thresholds.length)
+        || place.snowfall_thresholds.some((limit, i) => limit !== STANDARD[i + 1])
         || !Array.isArray(place.daily) || place.daily.length !== 7
-        || dates.some((date, i) => place.daily[i]?.date !== date || !validSnow(place.daily[i].snowfall_inches))) {
+        || dates.some((date, i) => !validDay(place.daily[i], date))) {
       throw new Error('Incomplete forecast.');
     }
+    ids.add(place.id);
   }
-  return { ...data, locations: sortLocations(data.locations) };
+  // Configuration order is geographic. The 1-inch boundary separates flakes from circles.
+  return { ...data, locations: data.locations.map(place => ({
+    ...place, shortName: place.short_name, thresholds: [1, ...place.snowfall_thresholds],
+  })) };
 }

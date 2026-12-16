@@ -1,12 +1,14 @@
-"""Build a private fictional grid. Run python -m scripts.preview --help for scenarios."""
+"""Prepare a loopback preview. Live NWS data and fictional scenarios stay separate."""
 
 import argparse
 import shutil
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from conditions.forecast import MM_PER_INCH, TIMEZONE, build_dataset
-from conditions.refresh import ROOT, load_locations, write_dataset
+from conditions.forecast import (
+    MM_PER_INCH, TIMEZONE, SnowInterval, SourceForecast, build_dataset, day_start,
+)
+from conditions.refresh import ROOT, load_locations, provider_fetcher, write_dataset
 
 
 # Daily inches, independent of the sorted order of the output file.
@@ -35,30 +37,39 @@ def example_dataset(scenario, generated_at):
             amounts = [amount / 10 if amount >= 6 else 0 for amount in amounts]
         elif scenario == "compare":
             amounts = [0, 0.05, 1, 2, 6, 12, 0]
-        daily = []
+        intervals = []
         for offset, amount in enumerate(amounts):
-            date = today + timedelta(days=offset)
-            daily.append({
-                "dt": datetime(date.year, date.month, date.day, 12, tzinfo=TIMEZONE).timestamp(),
-                "snow": float(Decimal(str(amount)) * MM_PER_INCH),
-            })
-        return {"daily": daily}
+            start = day_start(today + timedelta(days=offset))
+            intervals.append(SnowInterval(start, start + timedelta(days=1),
+                                          Decimal(str(amount)) * MM_PER_INCH))
+        return SourceForecast("Example", None, generated_at, generated_at, intervals)
 
     dataset = build_dataset(load_locations(), fictional_forecast, generated_at)
     dataset["example"] = True
     return dataset
 
 
+def write_preview(dataset):
+    folder = "preview" if dataset.get("example") else "nws-preview"
+    destination = ROOT / ".local" / folder
+    shutil.copytree(ROOT / "site", destination, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("data", "openweather-logo.png"))
+    write_dataset(destination / "data" / "forecast.json", dataset)
+    return destination
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenario", choices=("storm", "quiet", "compare"), default="storm")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--scenario", choices=("storm", "quiet", "compare"), default="storm")
+    mode.add_argument("--live", action="store_true", help="Fetch real NWS new-snow forecasts.")
     args = parser.parse_args()
-    dataset = example_dataset(args.scenario, datetime.now(timezone.utc))
-    destination = ROOT / ".local" / "preview"
-    shutil.copytree(ROOT / "site", destination, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("data"))
-    write_dataset(destination / "data" / "forecast.json", dataset)
-    print(f"Fictional {args.scenario} preview written to {destination}. No weather API requests made.")
+    now = datetime.now(timezone.utc)
+    if args.live:
+        dataset = build_dataset(load_locations(), provider_fetcher(), now)
+        print("NWS preview written to", write_preview(dataset))
+    else:
+        print("Fictional preview written to", write_preview(example_dataset(args.scenario, now)))
 
 
 if __name__ == "__main__":

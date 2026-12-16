@@ -26,6 +26,7 @@
     <header class="masthead">
       <h1><a href="./">Conditions Set</a></h1>
       <span id="example-warning" hidden>Fictional preview</span>
+      <span id="source-label"></span>
     </header>
     <main>
       <section id="outlook" aria-labelledby="outlook-title" aria-busy="true">
@@ -43,7 +44,7 @@
             </button>
           </div>
         </div>
-        <p id="stale-warning" class="notice" role="status" hidden><strong>Forecast update overdue.</strong> These results are more than 36 hours old. Dates and amounts may no longer reflect the latest forecast.</p>
+        <p id="stale-warning" class="notice" role="status" hidden><strong>Forecast update overdue.</strong> Some forecasts are more than 36 hours old. Select a cell for the source time.</p>
         <p id="load-message" role="status">Loading the forecast…</p>
         <noscript><p class="notice">Enable JavaScript to view the published forecast comparison.</p></noscript>
         <div id="forecast" hidden>
@@ -63,7 +64,9 @@
             </div>
             <div class="legend">
               <div><span class="key-zero">0</span> No snow
-                <svg class="flake" aria-hidden="true"><use href="#flake"/></svg> Under 1 inch</div>
+                <svg class="flake" aria-hidden="true"><use href="#flake"/></svg> Under 1 inch
+                <span id="partial-key" hidden><b>*</b> Partial day</span>
+                <span id="missing-key" hidden>— Unavailable</span></div>
               <p>Numbers show inches. Size reflects local thresholds.</p>
             </div>
           </div>
@@ -74,12 +77,13 @@
         <h2 id="method-title">How to Read the Outlook</h2>
         <p>Read down a date to compare areas, or across a row to follow a storm. Select any amount for its daily forecast and local threshold. On smaller screens, swipe the dates or use the arrows to move through the week.</p>
         <p>In the La Sal Mountains, at Ski Santa Fe and at Ski Apache, medium circles start at 2″ and large circles at 6″. Everywhere else, medium starts at 6″ and large at 12″. Circle sizes use the forecast before rounding. These thresholds reflect local preferences.</p>
-        <p>The forecast covers today and the next six days in Mountain time. Today’s amount can include hours already elapsed. Daily snowfall uses OpenWeather’s snow in millimeters divided by 25.4. Each point represents a broader area. Actual snowfall varies with elevation and terrain.</p>
+        <p>Each date shows forecast new snow. We add the forecast amounts in each 24-hour period and convert millimeters to inches. Each period ends at 11 PM Mountain Standard Time on the date shown, or at the following midnight during daylight saving time.</p>
+        <p>An asterisk marks a partial day. Only the available hours count, and some may have passed already. Select a cell to see the exact period and when the forecast was updated. A dash means the forecast is unavailable. Actual snowfall varies with elevation and terrain.</p>
         <p><strong>Conditions Set identifies weather opportunities, not skiing safety or terrain suitability. It does not assess avalanche conditions, snowpack stability, resort operations, or access.</strong></p>
       </section>
     </main>
     <footer>
-      <a class="attribution" href="https://openweathermap.org/" target="_blank" rel="noopener noreferrer"><span>Weather data provided by OpenWeather</span><img src="./openweather-logo.png" alt="OpenWeather" width="110" height="47"></a>
+      <p id="attribution"></p>
     </footer>
   </div>
 </body>

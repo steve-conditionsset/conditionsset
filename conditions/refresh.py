@@ -9,9 +9,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from conditions.forecast import ForecastError, build_dataset
-from conditions.retrieval import fetch_forecast
+from conditions.nws import NWS
 
 ROOT = Path(__file__).resolve().parents[1]
+PROVIDERS = {"NWS": NWS}
 
 
 def load_locations(path=ROOT / "config" / "locations.json"):
@@ -22,11 +23,17 @@ def load_locations(path=ROOT / "config" / "locations.json"):
     for location in locations:
         if not isinstance(location, dict):
             raise ForecastError("Invalid location configuration.")
-        for field in ("id", "name", "state", "point"):
+        for field in ("id", "name", "short_name", "state", "country", "point", "timezone", "weather_provider"):
             if not isinstance(location.get(field), str) or not location[field].strip():
                 raise ForecastError(f"Missing location {field}.")
         if location["state"] not in ("CO", "UT", "WY", "NM"):
             raise ForecastError("Invalid location state.")
+        if location["timezone"] != "America/Denver" or location["country"] != "US":
+            raise ForecastError("Unsupported region for this Mountain time board.")
+        if location["weather_provider"] not in PROVIDERS:
+            raise ForecastError("Unknown weather provider.")
+        if location.get("snowfall_thresholds") not in ([2, 6], [2, 6, 12]):
+            raise ForecastError("Invalid local snowfall thresholds.")
         if location["id"] in ids:
             raise ForecastError("Duplicate location identifier.")
         ids.add(location["id"])
@@ -54,10 +61,20 @@ def write_dataset(path, dataset):
             temporary.unlink(missing_ok=True)
 
 
-def refresh(output, fetch, generated_at=None):
+def provider_fetcher():
+    providers = {name: factory(ROOT / ".local" / f"{name.lower()}-points.json")
+                 for name, factory in PROVIDERS.items()}
+
+    def fetch(location):
+        return providers[location["weather_provider"]].fetch(location)
+
+    return fetch
+
+
+def refresh(output, fetch=None, generated_at=None):
     generated_at = generated_at or datetime.now(timezone.utc)
     locations = load_locations()
-    dataset = build_dataset(locations, fetch, generated_at)
+    dataset = build_dataset(locations, fetch or provider_fetcher(), generated_at)
     write_dataset(output, dataset)
     return dataset
 
@@ -67,20 +84,16 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "site" / "data" / "forecast.json")
     parser.add_argument("--verify-one", action="store_true", help="Check Berthoud without writing output.")
     args = parser.parse_args()
-    api_key = os.environ.get("OPENWEATHER_API_KEY", "").strip()
-    if not api_key:
-        print("Refresh failed: set OPENWEATHER_API_KEY; previous forecast unchanged.", file=sys.stderr)
-        return 1
     try:
-        fetch = lambda location: fetch_forecast(location, api_key)
+        fetch = provider_fetcher()
         if args.verify_one:
             from conditions.forecast import TIMEZONE, calculate_location
-            location = load_locations()[0]
+            location = next(item for item in load_locations() if item["id"] == "berthoud-pass")
             result = calculate_location(location, fetch(location), datetime.now(TIMEZONE).date())
             print(json.dumps(result, indent=2))
         else:
             result = refresh(args.output, fetch)
-            print(f"Published JSON for {len(result['locations'])} locations at {result['generated_at']}.")
+            print(f"Wrote JSON for {len(result['locations'])} locations at {result['generated_at']}.")
     except ForecastError as error:
         print(f"Refresh failed: {error} Previous forecast unchanged.", file=sys.stderr)
         return 1

@@ -55,7 +55,8 @@ button:disabled { cursor: default; color: #67736c; }
 .masthead, .outlook-heading { display: flex; align-items: center; gap: 24px; padding-inline: 4px; }
 h1 { font-size: 21px; font-weight: 600; line-height: 1.3; }
 h1 a { text-decoration: none; }
-#example-warning { font: 11px var(--mono); text-transform: uppercase; color: var(--green); }
+#example-warning, #source-label { font: 11px var(--mono); text-transform: uppercase; color: var(--green); }
+#source-label:empty { display: none; }
 .outlook-heading { margin: 5px 0 12px; justify-content: space-between; gap: 4px; }
 .outlook-heading h2, #updated { font: 12px/1.65 var(--mono); }
 #navigation { display: flex; color: var(--green); gap: 4px; }
@@ -101,6 +102,9 @@ h1 a { text-decoration: none; }
 #dates .area { font-size: 12px; }
 .date { display: grid; place-content: center; text-align: center; gap: 1px; }
 .date strong { font-size: 15px; color: #e0e9e3; }
+.date strong, .mark { position: relative; }
+.date sup, .mark sup { position: absolute; top: 0; left: 100%; font: bold 13px var(--mono); color: var(--green); }
+#partial-key b { font: bold 14px var(--mono); color: var(--green); }
 .date.in-column strong { color: var(--yellow); }
 #rows {
   overflow-x: auto;
@@ -152,7 +156,7 @@ h1 a { text-decoration: none; }
 .small { --diameter: 27px; font-size: 15px; }
 .medium { --diameter: 36px; font-size: 19px; }
 .large { --diameter: 44px; font-size: 23px; }
-.zero, .trace { --diameter: 20px; background: none; font-weight: 400; color: var(--text); }
+.zero, .trace, .missing { --diameter: 20px; background: none; font-weight: 400; color: var(--text); }
 .zero { color: #91a69a; }
 .flake { width: 15px; height: 15px; display: block; }
 .in-row, .in-row .area { background: #354b40; }
@@ -167,7 +171,8 @@ h1 a { text-decoration: none; }
 
 .below-grid { display: flex; align-items: center; gap: 28px; padding: 12px 4px; min-height: 75px; }
 .legend { font-size: 13px; line-height: 1.6; }
-.legend div { display: flex; align-items: center; gap: 8px; }
+.legend div { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.legend div > span:not(.key-zero) { margin-left: 8px; }
 .key-zero { font: 12px var(--mono); }
 .legend .flake { margin-left: 14px; }
 .legend p { margin-top: 4px; }
@@ -178,10 +183,11 @@ h1 a { text-decoration: none; }
 .method { max-width: 840px; padding: 20px 4px 0; margin-top: 8px; border-top: 1px solid var(--border); }
 .method h2 { font-size: 18px; font-weight: 500; margin-bottom: 12px; }
 .method p { font-size: 14px; line-height: 1.8; margin-bottom: 14px; }
-.attribution { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; text-underline-offset: 3px; }
-.attribution img { object-fit: contain; }
+.source-time { font-size: 13px; line-height: 1.6; }
+#attribution { font-size: 13px; margin: 20px 4px 4px; }
+.source-time a, #attribution a { color: var(--green); text-underline-offset: 3px; }
 
-@media (max-height: 800px) {
+@media (max-height: 800px), (max-width: 620px) and (max-height: 880px) {
   :root { --row: 48px; }
   .page { padding-top: 12px; }
   .cell[aria-selected="true"] .large { outline-offset: 0; }
@@ -198,7 +204,7 @@ h1 a { text-decoration: none; }
   .page { padding: 12px 8px 24px; }
   .masthead { justify-content: space-between; gap: 6px; }
   .outlook-heading { margin: 3px 0 10px; }
-  #example-warning { font-size: 10px; }
+  #example-warning, #source-label { font-size: 10px; }
   #updated { font-size: 11px; }
   .area { padding: 0 8px 0 10px; gap: 4px; }
   #dates .area { font-size: 11px; }

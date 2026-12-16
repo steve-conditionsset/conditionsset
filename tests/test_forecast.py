@@ -1,156 +1,128 @@
-import copy
-import io
 import json
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError, URLError
 
 from conditions.forecast import (
-    ForecastError, TIMEZONE, build_dataset, calculate_location, read_days,
+    ForecastError, SnowInterval, SourceForecast, TIMEZONE, build_dataset, calculate_location, day_start,
 )
 from conditions.refresh import load_locations, refresh, write_dataset
-from conditions.retrieval import fetch_forecast
+from scripts.preview import example_dataset
 
-FIXTURE = Path(__file__).parent / "fixtures" / "daily.json"
-TODAY = date(2026, 10, 23)
-GENERATED = datetime(2026, 10, 23, 8, 17, tzinfo=timezone.utc)
+RUN = datetime(2026, 12, 30, 1, tzinfo=timezone.utc)
+TODAY = RUN.astimezone(TIMEZONE).date()
+START = day_start(TODAY)
+HOUR = timedelta(hours=1)
+
+
+def block(hour, mm, hours=6):
+    return SnowInterval(START + hour * HOUR, START + (hour + hours) * HOUR,
+                        None if mm is None else Decimal(str(mm)))
+
+
+def sample():
+    intervals = [block(i * 6, 0) for i in range(28)]
+    return SourceForecast("Test", None, RUN - HOUR, RUN, intervals)
 
 
 class ForecastTests(unittest.TestCase):
     def setUp(self):
-        self.response = json.loads(FIXTURE.read_text())
-        self.location = load_locations()[0]
+        self.locations = load_locations()
+        self.location = self.locations[0]
+        self.forecast = sample()
 
-    def calculate(self):
-        return calculate_location(self.location, self.response, TODAY)
+    def days(self):
+        return calculate_location(self.location, self.forecast, TODAY)["daily"]
 
-    def set_snow(self, amounts):
-        for day, snow in zip(self.response["daily"], amounts):
-            day["snow"] = snow
+    def test_version3_contract(self):
+        data = build_dataset(self.locations, lambda _: sample(), RUN)
+        self.assertEqual(data["schema_version"], 3)
+        self.assertEqual(data["evaluation_start"], "2026-12-29")
+        self.assertEqual(data["evaluation_end"], "2027-01-04")
+        self.assertEqual(len(data["locations"]), 12)
+        self.assertEqual([x["id"] for x in data["locations"]], [x["id"] for x in self.locations])
+        for row in data["locations"]:
+            self.assertEqual(len(row["daily"]), 7)
+            self.assertFalse({"storm_start", "signal", "bluebird_date", "lat", "lon"} & row.keys())
+            self.assertEqual(row["source"]["provider"], "Test")
+            self.assertEqual(row["source"]["forecast_updated"], (RUN - HOUR).isoformat())
+            self.assertEqual(row["source"]["retrieved_at"], RUN.isoformat())
+            self.assertTrue(all(day["coverage"] == "complete" for day in row["daily"]))
 
-    def test_conversion_today_and_bluebird_boundaries(self):
-        result = self.calculate()
-        self.assertEqual(result["snowfall_inches"], 12)
-        self.assertEqual(result["signal"], "green")
-        self.assertEqual(result["storm_start"], "2026-10-23")
-        self.assertEqual(result["bluebird_date"], "2026-10-25")
+    def test_profiles_and_fictional_data(self):
+        result = example_dataset("compare", RUN)
+        self.assertTrue(result["example"])
+        local = {row["id"] for row in result["locations"] if row["snowfall_thresholds"] == [2, 6]}
+        self.assertEqual(local, {"ski-santa-fe", "ski-apache", "la-sal-mountains"})
+        self.assertEqual([day["snowfall_inches"] for day in result["locations"][0]["daily"]],
+                         [0, 0.05, 1, 2, 6, 12, 0])
 
-    def test_seven_daily_amounts_preserve_precision_and_exclude_eighth_day(self):
-        self.set_snow([0, 1.27, 25.4, 50.799, 50.8, 152.4, 304.8, 900])
-        # Provider order must not influence the date labels.
-        self.response["daily"].reverse()
-        result = self.calculate()
-        daily = result["daily"]
-        self.assertEqual([d["date"] for d in daily],
-                         [(TODAY + timedelta(days=i)).isoformat() for i in range(7)])
-        for day, expected in zip(daily, [0, 0.05, 1, 50.799 / 25.4, 2, 6, 12]):
-            self.assertAlmostEqual(day["snowfall_inches"], expected, places=12)
-        self.assertLess(daily[3]["snowfall_inches"], 2)
-        self.assertEqual(result["snowfall_inches"], 18)
-        self.assertEqual(result["storm_start"], daily[-2]["date"])
+    def test_sums_each_amount_once_before_conversion(self):
+        for i, value in enumerate([25.4, 12.7, 0, 12.7, 1.27, 0, 0, 0, 152.4, 152.4]):
+            self.forecast.intervals[i] = block(i * 6, value)
+        self.forecast.intervals.extend([block(-6, 300), block(168, 300)])
+        self.forecast.intervals.reverse()
+        self.assertEqual([day["snowfall_inches"] for day in self.days()], [2, 0.05, 12, 0, 0, 0, 0])
 
-    def test_thresholds_before_rounding(self):
-        for mm, signal in [(50.799, "neutral"), (50.8, "yellow"),
-                           (304.799, "yellow"), (304.8, "green")]:
-            with self.subTest(mm=mm):
-                self.set_snow([mm, 0, 0, 0, 0, 0, 0, 0])
-                self.assertEqual(self.calculate()["signal"], signal)
+    def test_partial_first_and_last_days(self):
+        self.forecast.intervals.pop(0)
+        self.forecast.intervals[0] = block(6, 25.4)
+        self.forecast.intervals.pop()
+        days = self.days()
+        self.assertEqual(days[0]["coverage"], "partial")
+        self.assertEqual(days[0]["snowfall_inches"], 1)
+        self.assertEqual(days[0]["period_start"], "2026-12-29T05:00:00-07:00")
+        self.assertEqual(days[0]["period_end"], "2026-12-29T23:00:00-07:00")
+        self.assertEqual(days[-1]["coverage"], "partial")
+        self.assertEqual(days[-1]["snowfall_inches"], 0)
 
-    def test_final_pair_and_eighth_day_bluebird(self):
-        self.set_snow([0, 0, 0, 0, 0, 152.4, 152.4, 0])
-        result = self.calculate()
-        self.assertEqual(result["storm_start"], "2026-10-28")
-        self.assertEqual(result["storm_end"], "2026-10-29")
-        self.assertEqual(result["bluebird_date"], "2026-10-30")
-        self.response["daily"].pop()
-        self.assertIsNone(self.calculate()["bluebird_date"])
+    def test_null_and_interior_gap_are_not_zero(self):
+        self.forecast.intervals[1] = block(6, None)
+        del self.forecast.intervals[4:8]
+        days = self.days()
+        for day in days[:2]:
+            self.assertEqual(day["coverage"], "unavailable")
+            self.assertIsNone(day["snowfall_inches"])
+            self.assertIsNone(day["period_start"])
+        self.assertEqual(days[2]["snowfall_inches"], 0)
 
-    def test_earliest_tie_and_zero(self):
-        self.set_snow([0, 25.4, 0, 0, 0, 0, 0, 0])
-        self.assertEqual(self.calculate()["storm_start"], TODAY.isoformat())
-        self.set_snow([0] * 8)
-        self.assertEqual(self.calculate()["snowfall_inches"], 0)
-        self.assertEqual(self.calculate()["signal"], "neutral")
+    def test_merged_zero_can_cross_a_boundary_but_positive_amount_is_not_split(self):
+        self.forecast.intervals[3:5] = [block(18, 0, 12)]
+        self.assertEqual(self.days()[0]["coverage"], "complete")
+        self.forecast.intervals[3] = block(18, 10, 12)
+        self.assertTrue(all(day["coverage"] == "unavailable" for day in self.days()[:2]))
 
-    def test_all_six_pairs(self):
-        for index in range(6):
-            with self.subTest(index=index):
-                snow = [0] * 8
-                snow[index:index + 2] = [100, 100]
-                self.set_snow(snow)
-                self.assertEqual(self.calculate()["storm_start"], (TODAY + timedelta(days=index)).isoformat())
-
-    def test_invalid_precipitation(self):
-        for field in ("snow", "rain"):
-            for value in (None, -1, "2", True, {}, float("nan"), float("inf")):
-                with self.subTest(field=field, value=value):
-                    response = copy.deepcopy(self.response)
-                    response["daily"][0][field] = value
-                    with self.assertRaises(ForecastError):
-                        calculate_location(self.location, response, TODAY)
-
-    def test_omitted_precipitation_is_zero(self):
-        days = read_days(self.response)
-        self.assertEqual(days[TODAY]["rain"], 0)
-        self.assertEqual(days[TODAY + timedelta(days=2)]["snow"], 0)
-
-    def test_missing_and_duplicate_dates_rejected(self):
-        self.response["daily"].pop(3)
+    def test_bad_intervals_and_unusable_forecasts_fail(self):
+        for bad in [block(0, -1), block(0, "NaN"), block(0, "Infinity"), block(1, 0),
+                    block(6, 0), block(0, 0, 0), replace(block(0, 1), start=START.replace(tzinfo=None))]:
+            self.forecast.intervals[0] = bad
+            with self.subTest(bad=bad), self.assertRaises(ForecastError):
+                self.days()
+        self.forecast.intervals.clear()
         with self.assertRaises(ForecastError):
-            self.calculate()
-        self.response["daily"].append(self.response["daily"][0])
+            self.days()
+
+    def test_timezone_and_dst_keep_whole_intervals(self):
+        for date in [datetime(2026, 3, 8), datetime(2026, 11, 1)]:
+            start = day_start(date.date())
+            intervals = [SnowInterval(start + i * 6 * HOUR, start + (i + 1) * 6 * HOUR,
+                                      Decimal("25.4")) for i in range(28)]
+            source = replace(sample(), intervals=intervals, forecast_updated=start, retrieved_at=start)
+            row = calculate_location(self.location, source, date.date())
+            self.assertTrue(all(d["snowfall_inches"] == 4 for d in row["daily"]))
+            self.assertEqual(row["daily"][0]["period_end"], row["daily"][1]["period_start"])
+            self.assertEqual(row["daily"][0]["date"], date.date().isoformat())
+
+    def test_run_and_source_timestamps(self):
         with self.assertRaises(ForecastError):
-            self.calculate()
-
-    def test_bluebird_missing_or_above_each_boundary(self):
-        clearing = self.response["daily"][2]
-        for field, value in (("clouds", 25.01), ("wind_speed", 6.706),
-                             ("pop", 0.201), ("rain", 0.001), ("snow", 0.001),
-                             ("clouds", None), ("wind_speed", None), ("pop", None)):
-            with self.subTest(field=field, value=value):
-                original = copy.deepcopy(clearing)
-                clearing[field] = value
-                self.assertIsNone(self.calculate()["bluebird_date"])
-                clearing.clear()
-                clearing.update(original)
-
-    def test_blue_bird_only_for_green(self):
-        self.set_snow([25.4, 25.4, 0, 0, 0, 0, 0, 0])
-        self.assertIsNone(self.calculate()["bluebird_date"])
-
-    def test_timezone_and_daylight_saving(self):
-        for start in (date(2026, 3, 7), date(2026, 10, 31)):
-            with self.subTest(start=start):
-                for index, day in enumerate(self.response["daily"]):
-                    local = start + timedelta(days=index)
-                    day["dt"] = datetime(local.year, local.month, local.day, 12, tzinfo=TIMEZONE).timestamp()
-                result = calculate_location(self.location, self.response, start)
-                self.assertEqual(result["storm_end"], (start + timedelta(days=1)).isoformat())
-                self.assertEqual([d["date"] for d in result["daily"]],
-                                 [(start + timedelta(days=i)).isoformat() for i in range(7)])
-        # UTC October 24 still belongs to October 23 in Denver.
-        response = json.loads(FIXTURE.read_text())
-        result = build_dataset([self.location], lambda _: response,
-                               datetime(2026, 10, 24, 1, tzinfo=timezone.utc))
-        self.assertEqual(result["evaluation_start"], "2026-10-23")
-
-    def test_sort_and_twelve_locations(self):
-        locations = load_locations()
-        dataset = build_dataset(locations, lambda _: self.response, GENERATED)
-        self.assertEqual(dataset["schema_version"], 2)
-        self.assertTrue(all(len(place["daily"]) == 7 for place in dataset["locations"]))
-        self.assertEqual(dataset["locations"][0]["daily"][2]["snowfall_inches"], 0)
-        self.assertEqual(len(dataset["locations"]), 12)
-        self.assertEqual([x["name"] for x in dataset["locations"]], sorted(x["name"] for x in locations))
-        def fetch(location):
-            response = copy.deepcopy(self.response)
-            if location["id"] == "wolf-creek-pass":
-                response["daily"][0]["snow"] = 500
-            return response
-        self.assertEqual(build_dataset(locations, fetch, GENERATED)["locations"][0]["id"], "wolf-creek-pass")
+            build_dataset(self.locations, lambda _: sample(), RUN.replace(tzinfo=None))
+        for when in [RUN + HOUR, RUN.replace(tzinfo=None)]:
+            with self.assertRaises(ForecastError):
+                calculate_location(self.location, replace(sample(), forecast_updated=when), TODAY)
 
     def test_failed_refresh_preserves_previous_file(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -159,56 +131,22 @@ class ForecastTests(unittest.TestCase):
             def fetch(location):
                 if location["id"] == "ski-apache":
                     raise ForecastError("Service unavailable")
-                return self.response
+                return sample()
             with self.assertRaises(ForecastError):
-                refresh(output, fetch, GENERATED)
-            self.assertEqual(output.read_text(), '{"previous": true}')
-            dataset = refresh(output, lambda _: self.response, GENERATED)
-            self.assertEqual(json.loads(output.read_text()), dataset)
+                refresh(output, fetch, RUN)
+            self.assertEqual(json.loads(output.read_text()), {"previous": True})
+            data = refresh(output, lambda _: sample(), RUN)
+            self.assertEqual(json.loads(output.read_text()), data)
 
     def test_atomic_write_preserves_previous_on_replace_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "forecast.json"
             output.write_text("previous")
-            with patch("pathlib.Path.replace", side_effect=OSError("disk error")):
+            with patch("pathlib.Path.replace", side_effect=OSError):
                 with self.assertRaises(OSError):
                     write_dataset(output, {"new": True})
             self.assertEqual(output.read_text(), "previous")
             self.assertEqual(list(output.parent.glob("*.tmp")), [])
-
-
-class RetrievalTests(unittest.TestCase):
-    def setUp(self):
-        self.location = load_locations()[0]
-
-    @patch("conditions.retrieval.time.sleep")
-    @patch("conditions.retrieval.urlopen")
-    def test_transient_failures_bounded_and_secret_not_in_error(self, open_url, sleep):
-        open_url.side_effect = URLError("https://example.test/?appid=secret")
-        with self.assertRaises(ForecastError) as caught:
-            fetch_forecast(self.location, "secret")
-        self.assertNotIn("secret", str(caught.exception))
-        self.assertEqual(open_url.call_count, 3)
-        self.assertEqual(sleep.call_count, 2)
-
-    @patch("conditions.retrieval.urlopen")
-    def test_authentication_fails_without_retry(self, open_url):
-        open_url.side_effect = HTTPError("https://example.test/?appid=secret", 401, "bad", {}, None)
-        with self.assertRaises(ForecastError) as caught:
-            fetch_forecast(self.location, "secret")
-        self.assertNotIn("secret", str(caught.exception))
-        self.assertEqual(open_url.call_count, 1)
-
-    @patch("conditions.retrieval.time.sleep")
-    @patch("conditions.retrieval.urlopen")
-    def test_retry_then_success_and_daily_only_metric_request(self, open_url, sleep):
-        stream = io.BytesIO(FIXTURE.read_bytes())
-        open_url.side_effect = [HTTPError("url", 503, "unavailable", {}, None), stream]
-        self.assertIn("daily", fetch_forecast(self.location, "secret"))
-        request = open_url.call_args.args[0]
-        self.assertIn("units=metric", request.full_url)
-        self.assertIn("current%2Cminutely%2Chourly%2Calerts", request.full_url)
-        self.assertEqual(open_url.call_args.kwargs["timeout"], 20)
 
 
 if __name__ == "__main__":

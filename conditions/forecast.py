@@ -1,116 +1,115 @@
-"""Pure calculations. No network requests or file writes happen here."""
+"""Common format for provider forecasts. Only physical new snowfall belongs here."""
 
-import math
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 TIMEZONE = ZoneInfo("America/Denver")
 DAYS = 7
 MM_PER_INCH = Decimal("25.4")
-YELLOW_INCHES = 2
-GREEN_INCHES = 12
-BLUEBIRD_CLOUDS_PERCENT = 25
-BLUEBIRD_WIND_MPH = 15
-BLUEBIRD_POP = 0.20
-METERS_PER_SECOND_PER_MPH = 0.44704
+UTC = timezone.utc
 
 
 class ForecastError(ValueError):
-    """A forecast cannot safely produce a complete comparison."""
+    """A source cannot provide a trustworthy forecast."""
 
 
-def number(value, field, maximum=None):
-    """Require a finite, nonnegative JSON number (booleans are not numbers)."""
-    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-        raise ForecastError(f"Invalid {field}.")
-    if maximum is not None and value > maximum:
-        raise ForecastError(f"Invalid {field}.")
-    return value
+@dataclass(frozen=True)
+class SnowInterval:
+    """Total new snow depth in millimeters over [start, end). None means unknown."""
+
+    start: datetime
+    end: datetime
+    snow_mm: Decimal | None
 
 
-def snowfall_signal(inches):
-    if inches >= GREEN_INCHES:
-        return "green"
-    if inches >= YELLOW_INCHES:
-        return "yellow"
-    return "neutral"
+@dataclass(frozen=True)
+class SourceForecast:
+    provider: str
+    url: str | None
+    forecast_updated: datetime
+    retrieved_at: datetime
+    intervals: list[SnowInterval]
+    provider_name: str = ""
+    provider_url: str | None = None
 
 
-def read_days(response):
-    """Normalize daily records to local dates; reject ambiguous precipitation."""
-    if not isinstance(response, dict) or not isinstance(response.get("daily"), list):
-        raise ForecastError("Response is missing daily forecasts.")
-    days = {}
-    for raw in response["daily"]:
-        if not isinstance(raw, dict):
-            raise ForecastError("Invalid daily record.")
-        timestamp = number(raw.get("dt"), "daily timestamp")
-        try:
-            local_date = datetime.fromtimestamp(timestamp, TIMEZONE).date()
-        except (ValueError, OverflowError, OSError):
-            raise ForecastError("Invalid daily timestamp.") from None
-        if local_date in days:
-            raise ForecastError("Duplicate local forecast date.")
-        day = {"date": local_date}
-        for field in ("snow", "rain"):
-            day[field] = number(raw.get(field, 0), field)
-        # Missing optional fields disable bluebird detection, not the snow result.
-        for field, maximum in (("clouds", 100), ("wind_speed", None), ("pop", 1)):
-            value = raw.get(field)
-            day[field] = None if value is None else number(value, field, maximum)
-        days[local_date] = day
-    return days
+def day_start(date):
+    # Fixed 06 UTC keeps the four six-hour intervals intact through both DST changes.
+    # Label by the Mountain date containing the middle of the interval.
+    return datetime(date.year, date.month, date.day, 6, tzinfo=UTC)
 
 
-def is_bluebird(day):
-    if day is None or any(day[field] is None for field in ("clouds", "wind_speed", "pop")):
-        return False
-    return (
-        day["clouds"] <= BLUEBIRD_CLOUDS_PERCENT
-        and day["wind_speed"] <= BLUEBIRD_WIND_MPH * METERS_PER_SECOND_PER_MPH
-        and day["pop"] <= BLUEBIRD_POP
-        and day["rain"] == 0
-        and day["snow"] == 0
-    )
-
-
-def calculate_location(location, response, today):
-    days = read_days(response)
-    dates = [today + timedelta(days=offset) for offset in range(DAYS)]
-    if any(day not in days for day in dates):
-        raise ForecastError("Seven consecutive forecasts starting today are required.")
-
-    # Decimal avoids binary floating-point errors at the exact 2/12-inch boundaries.
-    totals = [
-        Decimal(str(days[start]["snow"])) + Decimal(str(days[end]["snow"]))
-        for start, end in zip(dates, dates[1:])
-    ]
-    best = max(range(len(totals)), key=lambda index: totals[index])
-    inches = totals[best] / MM_PER_INCH
-    signal = snowfall_signal(inches)
-    following_date = dates[best + 1] + timedelta(days=1)
-    bluebird = signal == "green" and is_bluebird(days.get(following_date))
+def daily_total(date, intervals, zone):
+    start = day_start(date)
+    end = start + timedelta(days=1)
+    unavailable = {"date": date.isoformat(), "coverage": "unavailable",
+                   "period_start": None, "period_end": None, "snowfall_inches": None}
+    first = last = None
+    amount = Decimal(0)
+    for block in intervals:
+        if block.end <= start or block.start >= end or block.snow_mm is None:
+            continue
+        left = max(start, block.start)
+        right = min(end, block.end)
+        # A zero can span days. Never estimate a fraction of a positive amount.
+        if block.snow_mm and (left != block.start or right != block.end):
+            return unavailable
+        if last is not None and left != last:
+            return unavailable  # A gap inside the reported period is ambiguous.
+        first = first or left
+        last = right
+        amount += block.snow_mm
+    if first is None:
+        return unavailable
     return {
-        "id": location["id"],
-        "name": location["name"],
-        "state": location["state"],
-        "daily": [
-            {"date": date.isoformat(),
-             "snowfall_inches": float(Decimal(str(days[date]["snow"])) / MM_PER_INCH)}
-            for date in dates
-        ],
-        "storm_start": dates[best].isoformat(),
-        "storm_end": dates[best + 1].isoformat(),
-        "snowfall_inches": float(inches),
-        "signal": signal,
-        "bluebird_date": following_date.isoformat() if bluebird else None,
+        "date": date.isoformat(),
+        "coverage": "complete" if first == start and last == end else "partial",
+        "period_start": first.astimezone(zone).isoformat(),
+        "period_end": last.astimezone(zone).isoformat(),
+        "snowfall_inches": float(amount / MM_PER_INCH),
+    }
+
+
+def calculate_location(location, source, today):
+    zone = ZoneInfo(location["timezone"])
+    if source.forecast_updated.utcoffset() is None or source.retrieved_at.utcoffset() is None:
+        raise ForecastError("Missing source timezone.")
+    if source.forecast_updated > source.retrieved_at + timedelta(minutes=5):
+        raise ForecastError("Future forecast issue time.")
+    if any(block.start.utcoffset() is None or block.end.utcoffset() is None
+           for block in source.intervals):
+        raise ForecastError("Missing interval timezone.")
+    intervals = sorted(source.intervals, key=lambda block: block.start)
+    previous = None
+    for block in intervals:
+        if block.end <= block.start or (previous is not None and block.start < previous):
+            raise ForecastError("Invalid or overlapping forecast intervals.")
+        if block.snow_mm is not None and (not block.snow_mm.is_finite() or block.snow_mm < 0):
+            raise ForecastError("Invalid new snowfall.")
+        previous = block.end
+    daily = [daily_total(today + timedelta(days=i), intervals, zone) for i in range(DAYS)]
+    if not any(day["coverage"] == "complete" for day in daily):
+        raise ForecastError("No complete forecast periods available.")
+    fields = ("id", "name", "short_name", "state", "country", "timezone", "snowfall_thresholds")
+    return {
+        **{field: location[field] for field in fields},
+        "source": {
+            "provider": source.provider,
+            "provider_name": source.provider_name or source.provider,
+            "provider_url": source.provider_url,
+            "url": source.url,
+            "forecast_updated": source.forecast_updated.isoformat(),
+            "retrieved_at": source.retrieved_at.isoformat(),
+        },
+        "daily": daily,
     }
 
 
 def build_dataset(locations, fetch, generated_at):
-    """Fetch and calculate all locations before returning anything to publish."""
-    if generated_at.tzinfo is None:
+    """Freeze the board's Mountain date once. Keep geographic configuration order."""
+    if generated_at.utcoffset() is None:
         raise ForecastError("Generation time must include a timezone.")
     today = generated_at.astimezone(TIMEZONE).date()
     results = []
@@ -119,11 +118,10 @@ def build_dataset(locations, fetch, generated_at):
             results.append(calculate_location(location, fetch(location), today))
         except ForecastError as error:
             raise ForecastError(f"{location['id']}: {error}") from None
-    results.sort(key=lambda result: (-result["snowfall_inches"], result["name"].casefold()))
     return {
-        "schema_version": 2,
+        "schema_version": 3,
         "generated_at": generated_at.isoformat(),
-        "timezone": "America/Denver",
+        "timezone": TIMEZONE.key,
         "evaluation_start": today.isoformat(),
         "evaluation_end": (today + timedelta(days=DAYS - 1)).isoformat(),
         "locations": results,

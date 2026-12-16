@@ -1,4 +1,4 @@
-import { formatDate, formatPeriod, formatSnow, isStale, snowMark, validateDataset } from './display.mjs';
+import { coverageLabel, formatDate, formatPeriod, formatSnow, formatTime, isStale, snowMark, validateDataset } from './display.mjs';
 
 const grid = document.querySelector('#grid');
 const header = document.querySelector('#dates');
@@ -17,11 +17,15 @@ function element(tag, className, text, role) {
 }
 
 function buildGrid(locations) {
-  for (const { date } of locations[0].daily) {
+  const partialColumns = new Set();
+  for (const [column, { date }] of locations[0].daily.entries()) {
     const heading = element('div', 'date', undefined, 'columnheader');
-    heading.setAttribute('aria-label', formatDate(date));
+    const partial = locations.every(place => place.daily[column].coverage === 'partial');
+    if (partial) partialColumns.add(column);
+    heading.setAttribute('aria-label', formatDate(date) + (partial ? ', partial day' : ''));
     heading.append(element('span', '', formatDate(date, { weekday: 'short' })),
       element('strong', '', formatDate(date, { day: 'numeric' })));
+    if (partial) heading.lastChild.append(element('sup', '', '*'));
     header.append(heading);
   }
   locations.forEach((place, index) => {
@@ -43,7 +47,14 @@ function buildGrid(locations) {
       if (mark.size === 'trace') symbol.replaceChildren(document.querySelector('.legend .flake').cloneNode(true));
       const amount = spokenInches(formatSnow(day.snowfall_inches));
       const threshold = spokenInches(mark.description);
-      button.setAttribute('aria-label', `${place.name}, ${place.state}, ${formatDate(day.date)}, ${amount} forecast snowfall. ${threshold}`);
+      const description = day.coverage === 'unavailable' ? 'Forecast unavailable' :
+        `${amount} forecast snowfall. ${threshold}. ${coverageLabel(day)}`;
+      button.setAttribute('aria-label', `${place.name}, ${place.state}, ${formatDate(day.date)}, ${description}`);
+      if (day.coverage === 'partial') {
+        document.querySelector('#partial-key').hidden = false;
+        if (!partialColumns.has(column)) symbol.append(element('sup', '', '*'));
+      }
+      if (day.coverage === 'unavailable') document.querySelector('#missing-key').hidden = false;
       button.append(symbol);
       cell.append(button);
       row.append(cell);
@@ -143,10 +154,21 @@ function setupSelection(locations, reveal) {
     const day = place.daily[column];
     const mark = snowMark(day.snowfall_inches, place.thresholds);
     const values = element('p');
-    values.append(element('span', '', formatDate(day.date)), element('span', '', formatSnow(day.snowfall_inches)),
-      element('span', '', mark.description));
+    values.append(element('span', '', formatDate(day.date)), element('span', '', formatSnow(day.snowfall_inches)));
+    if (day.coverage !== 'unavailable') values.append(element('span', '', mark.description));
+    const source = place.source;
+    const provider = element(source.url ? 'a' : 'span', '', source.provider);
+    if (source.url) {
+      provider.href = source.url;
+      provider.target = '_blank';
+      provider.rel = 'noopener noreferrer';
+      provider.setAttribute('aria-label', source.provider + ' forecast for ' + place.name);
+    }
+    const info = element('div', 'source-time');
+    info.append(provider, ' updated ' + formatTime(source.forecast_updated));
     detail.hidden = false;
-    reading.replaceChildren(element('strong', '', place.name + ', ' + place.state), values);
+    reading.replaceChildren(element('strong', '', place.name + ', ' + place.state), values,
+      element('div', 'source-time', coverageLabel(day)), info);
   }
 
   rows.addEventListener('click', event => {
@@ -200,18 +222,35 @@ async function loadForecast() {
     const response = await fetch('./data/forecast.json', { cache: 'no-store' });
     if (!response.ok) throw new Error('No published forecast.');
     const data = validateDataset(await response.json());
-    const time = new Intl.DateTimeFormat('en-US', {
-      month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-      timeZone: data.timezone, timeZoneName: 'short',
-    }).format(new Date(data.generated_at));
     buildGrid(data.locations);
     document.querySelector('#example-warning').hidden = data.example !== true;
     period.textContent = formatPeriod(data.evaluation_start, data.evaluation_end);
-    updated.textContent = 'Updated ' + time;
+    const sources = data.locations.map(place => place.source);
+    const retrieved = Math.max(...sources.map(source => Date.parse(source.retrieved_at)));
+    updated.textContent = 'Retrieved ' + formatTime(retrieved);
+    const names = [...new Set(sources.map(source => source.provider))];
+    if (!data.example) {
+      document.querySelector('#source-label').textContent = names.join(' / ') + ' forecast';
+      const credits = document.querySelector('#attribution');
+      credits.append('Daily totals calculated by Conditions Set from ');
+      names.forEach((name, index) => {
+        if (index) credits.append(' and ');
+        const source = sources.find(item => item.provider === name);
+        if (source.provider_url) {
+          const link = element('a', '', source.provider_name);
+          link.href = source.provider_url;
+          credits.append(link);
+        } else credits.append(source.provider_name);
+      });
+      credits.append(' forecasts.');
+    }
     board.hidden = false;
     setupSelection(data.locations, setupScrolling());
     message.textContent = '';
-    const checkAge = () => { document.querySelector('#stale-warning').hidden = !isStale(data.generated_at); };
+    const checkAge = () => {
+      document.querySelector('#stale-warning').hidden = !isStale(data.generated_at)
+        && !sources.some(source => isStale(source.forecast_updated) || isStale(source.retrieved_at));
+    };
     checkAge();
     setInterval(checkAge, 60_000);
     document.addEventListener('visibilitychange', checkAge);

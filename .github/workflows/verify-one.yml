@@ -16,6 +16,4 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify Berthoud Pass without publishing
-        env:
-          OPENWEATHER_API_KEY: ${{ secrets.OPENWEATHER_API_KEY }}
         run: python -m conditions.refresh --verify-one

@@ -1,13 +1,22 @@
 {
-  "timezone": "America/Denver",
-  "daily": [
-    {"dt": 1792778400, "snow": 152.4, "clouds": 95, "wind_speed": 9, "pop": 0.9},
-    {"dt": 1792864800, "snow": 152.4, "clouds": 90, "wind_speed": 8, "pop": 0.9},
-    {"dt": 1792951200, "clouds": 25, "wind_speed": 6.7056, "pop": 0.2},
-    {"dt": 1793037600, "clouds": 10, "wind_speed": 3, "pop": 0},
-    {"dt": 1793124000, "clouds": 10, "wind_speed": 3, "pop": 0},
-    {"dt": 1793210400, "clouds": 10, "wind_speed": 3, "pop": 0},
-    {"dt": 1793296800, "clouds": 10, "wind_speed": 3, "pop": 0},
-    {"dt": 1793383200, "clouds": 10, "wind_speed": 3, "pop": 0}
-  ]
+  "properties": {
+    "gridId": "SLC",
+    "gridX": 108,
+    "gridY": 203,
+    "updateTime": "2026-12-16T04:00:00Z",
+    "quantitativePrecipitation": {
+      "uom": "wmoUnit:mm",
+      "values": [{"validTime": "2026-12-16T06:00:00Z/PT6H", "value": 1.27}]
+    },
+    "snowfallAmount": {
+      "uom": "wmoUnit:mm",
+      "values": [
+        {"validTime": "2026-12-16T06:00:00Z/PT6H", "value": 25.4},
+        {"validTime": "2026-12-16T12:00:00+00:00/PT6H", "value": 0},
+        {"validTime": "2026-12-16T18:00:00+00:00/PT6H", "value": 50.8},
+        {"validTime": "2026-12-17T00:00:00+00:00/PT6H", "value": 0},
+        {"validTime": "2026-12-17T06:00:00+00:00/P6D", "value": 0}
+      ]
+    }
+  }
 }

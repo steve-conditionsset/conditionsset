@@ -1,88 +1,60 @@
 # Conditions Set — Seven-day snowfall grid
 
-Conditions Set compares seven daily snowfall forecasts across twelve fixed mountain
-areas in Utah, Wyoming, Colorado and New Mexico.
-Python processes OpenWeather One Call 3.0 daily data. Static HTML/CSS/JavaScript
-displays one saved version 2 JSON snapshot.
-There is no database, application server, frontend framework, or browser weather key.
+Conditions Set displays new snowfall forecasts at twelve Mountain West locations.
+A Python job writes one provider-independent snapshot. The website serves that
+snapshot to every visitor without a database, server-side application or framework.
 
-Visit [Conditions Set](https://conditions-set.com/) or the [Pages domain](https://conditionsset.pages.dev/).
+This checkout uses National Weather Service forecasts. No weather API key is
+needed. Local commands do not publish anything.
 
-The first live verification and deployment passed on October 23, 2026. Daily updates
-are enabled. The launch checklist tracks evidence of scheduled runs and published timestamps.
+## Preview actual forecasts
 
-## Run locally
-
-Use Python 3.12 or newer. Install the Windows timezone dependency if needed:
+Use Python 3.12 or newer. On Windows, install the timezone database if needed
+with `python -m pip install -r requirements.txt`.
 
 ```powershell
-python -m pip install -r requirements.txt
-python -m unittest discover -s tests -v
-node --test tests/test_display.mjs
+python -m scripts.preview --live
+python -m http.server 8766 --bind 127.0.0.1 --directory .local/nws-preview
 ```
 
-Node 22 is used for presentation tests and the deployment CLI, not the website runtime.
-Linux runners already include the timezone database and need no Python packages.
+Open <http://127.0.0.1:8766/>. Run the first command again to refresh the data.
+Select a value to inspect its coverage, forecast period, update time and source.
+Use touch or the navigation arrows for more dates. With keyboard focus inside
+the grid, use arrow keys, Home or End to move, Enter or Space to select and
+Escape to clear.
 
-For a **fictional, clearly labeled preview**, without an API key:
+To check only Berthoud Pass, run `python -m conditions.refresh --verify-one`.
+A full `python -m conditions.refresh` writes `site/data/forecast.json` locally.
+
+## Tests and fictional data
 
 ```powershell
-python -m scripts.preview
+python -m unittest discover -s tests -v
+node --test tests/test_display.mjs
+python -m scripts.preview --scenario storm
 python -m http.server 8765 --bind 127.0.0.1 --directory .local/preview
 ```
 
-Open <http://127.0.0.1:8765>. The default example follows a traveling storm.
-Run `python -m scripts.preview --scenario quiet` or `python -m scripts.preview --scenario compare`
-and reload the page to inspect a quiet week or equal snowfall across all areas.
-Run `python -m scripts.preview` to return to the storm. The examples stay in
-ignored `.local/preview` and make no weather requests.
+Open <http://127.0.0.1:8765/>. The clearly labeled fictional preview can
+also use `--scenario quiet` or `--scenario compare`. These commands use no
+weather service and keep fictional files separate from the real preview.
 
-Swipe the dates or use the navigation arrows on narrow screens. Select a cell
-for its area, date, snowfall and local size threshold. With keyboard focus in
-the grid, use arrow keys, Home or End to move, Enter or Space to select,
-and Escape to clear. Verify that the dates stay aligned with all 12 rows as
-the display changes size.
+## Data and daily windows
 
-For real weather, set `OPENWEATHER_API_KEY` in your terminal environment using your
-existing key. Never put its value in code, chat, a command argument, or a committed file.
-The program does not automatically load `.env` files.
-
-```powershell
-python -m conditions.refresh --verify-one
-python -m conditions.refresh
-python -m http.server 8765 --bind 127.0.0.1 --directory site
-```
-
-First verify the one-location output. A full run makes twelve sequential requests,
-with up to three attempts per location for transient errors (20-second timeout;
-2-second then 4-second backoff). Invalid credentials stop immediately. Errors do not
-print request URLs or response bodies. Raw responses are not saved.
-
-## Rules
-
-- Today and the following six days in `America/Denver`, including DST changes.
-- Snow inches = OpenWeather `daily.snow` millimeters / 25.4. No snow ratios.
-- Daily cells show 0, a snowflake below 1 inch, or rounded inches. Circle sizes
-  increase at 1, 2, 6 and 12 inches. The La Sal Mountains, Ski Santa Fe and Ski
-  Apache start one size larger at 1 inch and reach the largest size at 6 inches.
-- The V1 summary remains in the data only. It selects the greatest of six
-  adjacent two-day snow totals, with the earliest pair winning ties.
-  It uses green at 12 inches, yellow at 2 to under 12 and neutral below 2.
-- Thresholds precede display rounding; backend decimal arithmetic protects exact boundaries.
-- Green storms can have a separate clearing flag on the following calendar day:
-  clouds ≤25%, wind ≤15 mph, precipitation probability ≤20%, no forecast rain/snow.
-  Metric wind is compared with 6.7056 m/s. The eighth daily entry may supply clearing data.
-- Missing rain/snow means zero in an otherwise valid daily record. Null or invalid
-  precipitation fails the refresh. Missing/null optional bluebird fields disable the flag;
-  supplied invalid optional values fail validation.
-- All twelve forecasts must succeed before JSON is atomically replaced. Production
-  deployment runs only after tests and a successful refresh.
-- The site shows retrieval time and a stale warning after 36 hours, without suppressing
-  location results. A refresh or deployment failure leaves the previous Pages deployment live.
-
-Configuration: `config/locations.json`. Calculation rules: `conditions/forecast.py`.
-Retrieval: `conditions/retrieval.py`. Orchestration: `conditions/refresh.py`.
-Presentation: `site/`. Public data contract: [docs/data-format.md](docs/data-format.md).
+- [Location configuration](config/locations.json) defines the coordinates,
+  source, order, labels, timezone and local circle thresholds for each area.
+- The [NWS adapter](conditions/nws.py) looks up the grid for each coordinate,
+  caches mappings for 30 days in ignored `.local/nws-points.json` and checks
+  for moved or missing mappings. The cache contains no weather data.
+- The [forecast processor](conditions/forecast.py) aggregates physical new snow
+  into seven consecutive windows. It uses no snow-to-liquid model. Each 24-hour
+  window starts at 06 UTC to preserve whole forecast blocks. Partial days have
+  an asterisk. Unavailable totals display as a dash.
+- Zero displays as 0, positive amounts below 1 inch as a snowflake, and larger
+  amounts as rounded inches. Actual unrounded amounts determine circle sizes.
+- The [version 3 format](docs/data-format.md) separates source update times
+  from retrieval times. It no longer needs two-day or clearing calculations.
+  A failed refresh preserves the last successful snapshot.
 
 ## Deployment — GitHub Actions + Cloudflare Pages
 
@@ -98,7 +70,6 @@ are not bundled with this checkout. The steps below also document rebuilding the
    production branch `main`. Use **Workers & Pages → Create application → Pages →
    Direct Upload**, rather than creating a Worker or Git-integrated project.
 3. Add GitHub repository Actions secrets:
-   - `OPENWEATHER_API_KEY`: the existing One Call 3.0 key.
    - `CLOUDFLARE_API_TOKEN`: a token with Cloudflare Pages Edit for the intended account.
    - `CLOUDFLARE_ACCOUNT_ID`: that account's identifier.
 4. Add repository Actions variable `CLOUDFLARE_PROJECT_NAME` = `conditionsset`
@@ -121,35 +92,12 @@ The deployment workflow does not run on pull requests, commit forecast updates, 
 fictional previews. A separate check workflow tests pushes and pull requests without secrets.
 Weather API access happens only within the Python refresh job, never in site visitors' browsers.
 
-## Data source and limitations
+## Limitations
 
-Daily forecasts, snowfall units, omitted-phenomenon fields, and metric wind are documented
-in [OpenWeather One Call 3.0](https://openweathermap.org/api/one-call-3).
-The agreed product treats `daily.snow` directly as forecast snowfall converted to inches.
-Daily totals include elapsed hours today; they are not precise rolling 48-hour windows.
+Forecasts apply to representative grid areas. Actual snowfall can vary with
+terrain and elevation. Conditions Set does not assess avalanche danger,
+terrain suitability, resort operations or access. See [locations](docs/locations.md)
+for the points and [the NWS gridpoint documentation](https://weather-gov.github.io/api/gridpoints)
+for information on the underlying forecasts.
 
-The footer includes the required provider text, link, and unmodified official master logo,
-downloaded from the logo library linked in the [OpenWeather attribution FAQ](https://openweathermap.org/faq#license).
-Confirm the existing account's particular public-display license before launch; subscription
-details cannot be established without account access.
-
-Coordinates represent broader mountain areas. See [docs/locations.md](docs/locations.md)
-for map references and verification notes. Do not infer elevation corrections or ski access
-from a coordinate. The existing `Weather Dashboard Calc.xlsx` was inspected read-only and
-is preserved outside version control; its older coordinate list is not the winter configuration.
-No Make.com scenario was provided or changed.
-
-Conditions Set identifies weather opportunities, not skiing safety or terrain suitability.
-Avalanche conditions, snowpack stability, terrain selection, resort operations, and access
-are outside the product.
-
-## Launch acceptance and what follows
-
-Local fixture tests and a preview do not establish a live launch. Phase 1 is accepted only
-after live verification and **three consecutive scheduled daily refreshes** without manual
-intervention. Record the workflow links/dates in [docs/launch-checklist.md](docs/launch-checklist.md).
-
-After a useful expanded winter product, validate a small paid offering through real purchases.
-Summer integration and extensive personalization are not prerequisites. No authentication,
-payment, subscription, dynamic forecast, mapping, or activity infrastructure is prebuilt here.
-User-defined locations may require an architectural change later.
+Historical V1 deployment notes in `docs/` describe the previous provider and layout.
