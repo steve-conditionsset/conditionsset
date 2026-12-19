@@ -259,7 +259,7 @@ async function loadForecast() {
     document.querySelector('#navigation').hidden = true;
     period.textContent = 'Forecast period unavailable';
     updated.textContent = 'Forecast unavailable';
-    message.textContent = 'The forecast is temporarily unavailable. Please check back after the next daily update.';
+    message.textContent = 'The forecast is temporarily unavailable. Please check back after the next update.';
     console.error('Unable to load the snowfall grid.', error);
   } finally {
     document.querySelector('#outlook').setAttribute('aria-busy', 'false');

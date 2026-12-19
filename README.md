@@ -103,8 +103,19 @@ select, and Escape to clear the selection.
 
 ## Production refresh and recovery
 
-[Daily forecast and publish](.github/workflows/refresh.yml) runs from `main`
-at 08:17 UTC daily (1:17 AM MST or 2:17 AM MDT). Start times can vary.
+[Forecast and publish](.github/workflows/refresh.yml) is scheduled on `main`
+every six hours at 00:00, 06:00, 12:00 and 18:00 UTC. That gives travelers
+two evening updates, an early start and a midday check in winter.
+
+| Mountain time | Scheduled starts |
+| --- | --- |
+| MST | 5 AM, 11 AM, 5 PM, 11 PM |
+| MDT | Midnight, 6 AM, noon, 6 PM |
+
+GitHub may delay or skip runs. With cached grid mappings, four successful
+runs request 48 forecasts per day before retries. The schedule leaves
+the seven daily snowfall windows unchanged.
+
 NWS updates its forecasts independently. The header shows the latest retrieval
 and each selected cell shows its source update. The browser checks for data
 older than 36 hours on load, every minute and when the tab changes visibility.
@@ -112,7 +123,7 @@ older than 36 hours on load, every minute and when the tab changes visibility.
 - [Push and pull request checks](.github/workflows/check.yml) run the tests.
   Publishing is a separate scheduled or manual action.
 - [Verify one live forecast](.github/workflows/verify-one.yml) checks Berthoud
-  Pass without publishing. To release, run **Daily forecast and publish** from
+  Pass without publishing. To release, run **Forecast and publish** from
   `main`. It runs tests, validates all twelve forecasts and uploads `site/`
   to the `conditionsset` Cloudflare Pages Direct Upload project using Wrangler.
 - GitHub Actions needs the secrets `CLOUDFLARE_API_TOKEN` (Pages Edit for the
