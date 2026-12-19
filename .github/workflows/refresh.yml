@@ -2,8 +2,8 @@ name: Forecast and publish
 
 on:
   schedule:
-    # Target 4 AM, 10 AM, 4 PM and 10 PM MDT. A six-hour delay shifts each run one slot.
-    - cron: '0 4,10,16,22 * * *'
+    # Target 4 AM, 10 AM, 4 PM and 10 PM MST. A six-hour delay shifts each run one slot.
+    - cron: '0 5,11,17,23 * * *'
   workflow_dispatch:
 
 permissions:

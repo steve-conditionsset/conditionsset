@@ -104,14 +104,14 @@ select, and Escape to clear the selection.
 ## Production refresh and recovery
 
 [Forecast and publish](.github/workflows/refresh.yml) is scheduled on `main`
-every six hours at 04:00, 10:00, 16:00 and 22:00 UTC. The targets use
-Mountain Daylight Time. An exact six-hour delay moves each run to the next
+every six hours at 05:00, 11:00, 17:00 and 23:00 UTC. The targets use
+Mountain Standard Time. An exact six-hour delay moves each run to the next
 slot and preserves the same four clock times.
 
 | Mountain time | Scheduled starts |
 | --- | --- |
-| MDT | 4 AM, 10 AM, 4 PM, 10 PM |
-| MST | 3 AM, 9 AM, 3 PM, 9 PM |
+| MST | 4 AM, 10 AM, 4 PM, 10 PM |
+| MDT | 5 AM, 11 AM, 5 PM, 11 PM |
 
 GitHub may delay or skip runs. With cached grid mappings, four successful
 runs request 48 forecasts per day before retries. The schedule leaves
