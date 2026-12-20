@@ -7,7 +7,7 @@
   --rule: #35463e;
   --border: #465b50;
   --topo-image: url('./assets/usgs-topo.jpg');
-  --topo-opacity: .06;
+  --topo-opacity: .30;
   --sans: 'IBM Plex Sans', Arial, Helvetica, sans-serif;
   --mono: 'IBM Plex Mono', Consolas, 'Liberation Mono', monospace;
   --row: 52px;
