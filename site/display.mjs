@@ -16,6 +16,13 @@ export function snowMark(inches, thresholds) {
   };
 }
 
+export function thresholdLegend(thresholds) {
+  return thresholds.map(minimum => ({
+    size: snowMark(minimum, thresholds).size,
+    minimum,
+  }));
+}
+
 export function formatSnow(inches) {
   if (inches === null) return 'Unavailable';
   if (inches > 0 && inches < 0.1) return '<0.1″';

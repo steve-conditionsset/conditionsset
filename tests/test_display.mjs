@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { formatSnow, formatDate, formatPeriod, isStale, validateDataset, snowMark, coverageLabel } from '../site/display.mjs';
+import { formatSnow, formatDate, formatPeriod, isStale, validateDataset, snowMark, thresholdLegend, coverageLabel } from '../site/display.mjs';
 
 const places = JSON.parse(readFileSync(new URL('../config/locations.json', import.meta.url)));
 const ids = [
@@ -42,6 +42,20 @@ test('identical amounts depend on local thresholds for exactly three areas', () 
       ? ['small', 'medium', 'large', 'large'] : ['extra-small', 'small', 'medium', 'large']);
     assert.deepEqual(marks.map(mark => mark.label), ['1', '2', '6', '12']);
     assert.equal(marks[3].description, local ? 'Large from 6″' : 'Large from 12″');
+  }
+});
+
+test('contextual legend uses each area’s actual circle sizes and minimums', () => {
+  for (const place of validateDataset(dataset()).locations) {
+    const local = ['la-sal-mountains', 'ski-santa-fe', 'ski-apache'].includes(place.id);
+    const legend = thresholdLegend(place.thresholds);
+    assert.deepEqual(legend, local
+      ? [{ size: 'small', minimum: 1 }, { size: 'medium', minimum: 2 }, { size: 'large', minimum: 6 }]
+      : [{ size: 'extra-small', minimum: 1 }, { size: 'small', minimum: 2 },
+        { size: 'medium', minimum: 6 }, { size: 'large', minimum: 12 }]);
+    for (const { size, minimum } of legend) {
+      assert.equal(snowMark(minimum, place.thresholds).size, size);
+    }
   }
 });
 

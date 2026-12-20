@@ -1,4 +1,4 @@
-import { coverageLabel, formatDate, formatPeriod, formatSnow, formatTime, isStale, snowMark, validateDataset } from './display.mjs';
+import { coverageLabel, formatDate, formatPeriod, formatSnow, formatTime, isStale, snowMark, thresholdLegend, validateDataset } from './display.mjs';
 
 const grid = document.querySelector('#grid');
 const header = document.querySelector('#dates');
@@ -7,6 +7,8 @@ const previous = document.querySelector('#previous');
 const next = document.querySelector('#next');
 const detail = document.querySelector('#detail');
 const reading = document.querySelector('#reading');
+const thresholdKey = document.querySelector('#threshold-key');
+const thresholdMarks = document.querySelector('#threshold-marks');
 
 function element(tag, className, text, role) {
   const node = document.createElement(tag);
@@ -51,10 +53,8 @@ function buildGrid(locations) {
         `${amount} forecast snowfall. ${threshold}. ${coverageLabel(day)}`;
       button.setAttribute('aria-label', `${place.name}, ${place.state}, ${formatDate(day.date)}, ${description}`);
       if (day.coverage === 'partial') {
-        document.querySelector('#partial-key').hidden = false;
         if (!partialColumns.has(column)) symbol.append(element('sup', '', '*'));
       }
-      if (day.coverage === 'unavailable') document.querySelector('#missing-key').hidden = false;
       button.append(symbol);
       cell.append(button);
       row.append(cell);
@@ -132,6 +132,8 @@ function setupSelection(locations, reveal) {
     grid.querySelector('[aria-selected]')?.removeAttribute('aria-selected');
     detail.hidden = true;
     reading.replaceChildren();
+    thresholdKey.hidden = true;
+    thresholdMarks.replaceChildren();
   }
 
   function select(button) {
@@ -152,10 +154,9 @@ function setupSelection(locations, reveal) {
 
     const place = locations[row];
     const day = place.daily[column];
-    const mark = snowMark(day.snowfall_inches, place.thresholds);
     const values = element('p');
     values.append(element('span', '', formatDate(day.date)), element('span', '', formatSnow(day.snowfall_inches)));
-    if (day.coverage !== 'unavailable') values.append(element('span', '', mark.description));
+
     const source = place.source;
     const provider = element(source.url ? 'a' : 'span', '', source.provider);
     if (source.url) {
@@ -166,6 +167,16 @@ function setupSelection(locations, reveal) {
     }
     const info = element('div', 'source-time');
     info.append(provider, ' updated ' + formatTime(source.forecast_updated));
+    const marks = thresholdLegend(place.thresholds).map(({ size, minimum }) => {
+      const item = element('span', 'threshold-item');
+      const circle = element('span', 'mark ' + size);
+      circle.setAttribute('aria-hidden', 'true');
+      item.append(circle, element('span', 'sr-only', size.replace('-', ' ') + ': '),
+        element('span', '', minimum + '″'));
+      return item;
+    });
+    thresholdMarks.replaceChildren(...marks);
+    thresholdKey.hidden = false;
     detail.hidden = false;
     reading.replaceChildren(element('strong', '', place.name + ', ' + place.state), values,
       element('div', 'source-time', coverageLabel(day)), info);
@@ -232,7 +243,7 @@ async function loadForecast() {
     if (!data.example) {
       document.querySelector('#source-label').textContent = names.join(' / ') + ' forecast';
       const credits = document.querySelector('#attribution');
-      credits.append('Daily totals calculated by Conditions Set from ');
+      credits.append('Forecast data: ');
       names.forEach((name, index) => {
         if (index) credits.append(' and ');
         const source = sources.find(item => item.provider === name);
@@ -242,7 +253,7 @@ async function loadForecast() {
           credits.append(link);
         } else credits.append(source.provider_name);
       });
-      credits.append(' forecasts.');
+      credits.append('.');
     }
     board.hidden = false;
     setupSelection(data.locations, setupScrolling());

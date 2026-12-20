@@ -56,33 +56,36 @@
             <div id="rows" role="rowgroup" tabindex="-1"></div>
           </div>
           <div class="below-grid">
+            <div class="legend">
+              <div class="symbol-key">
+                <span><span class="key-zero">0</span> No snow</span>
+                <span><svg class="flake" aria-hidden="true"><use href="#flake"/></svg> Under 1 inch</span>
+                <span id="partial-key"><b>*</b> Partial day</span>
+                <span>— Unavailable</span>
+              </div>
+              <div id="threshold-key" hidden>
+                <span>Circle sizes from</span>
+                <div id="threshold-marks"></div>
+              </div>
+            </div>
             <div id="detail" hidden>
               <div id="reading" role="status" aria-atomic="true"></div>
               <button id="close" aria-label="Clear selection">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg>
               </button>
             </div>
-            <div class="legend">
-              <div><span class="key-zero">0</span> No snow
-                <svg class="flake" aria-hidden="true"><use href="#flake"/></svg> Under 1 inch
-                <span id="partial-key" hidden><b>*</b> Partial day</span>
-                <span id="missing-key" hidden>— Unavailable</span></div>
-              <p>Numbers show inches. Size reflects local thresholds.</p>
-            </div>
           </div>
         </div>
       </section>
 
-      <section class="method" aria-labelledby="method-title">
-        <h2 id="method-title">How to Read the Outlook</h2>
-        <p>Read down a date to compare areas, or across a row to follow a storm. Select any amount for its daily forecast and local threshold. On smaller screens, swipe the dates or use the arrows to move through the week.</p>
-        <p>In the La Sal Mountains, at Ski Santa Fe and at Ski Apache, medium circles start at 2″ and large circles at 6″. Everywhere else, medium starts at 6″ and large at 12″. Circle sizes use the forecast before rounding. These thresholds reflect local preferences.</p>
-        <p>Each date shows forecast new snow. We add the forecast amounts in each 24-hour period and convert millimeters to inches. Each period ends at 11 PM Mountain Standard Time on the date shown, or at the following midnight during daylight saving time.</p>
-        <p>An asterisk marks a partial day. Only the available hours count, and some may have passed already. Select a cell to see the exact period and when the forecast was updated. A dash means the forecast is unavailable. Actual snowfall varies with elevation and terrain.</p>
-        <p><strong>Conditions Set identifies weather opportunities, not skiing safety or terrain suitability. It does not assess avalanche conditions, snowpack stability, resort operations, or access.</strong></p>
-      </section>
+      <details class="method">
+        <summary>Forecast methodology</summary>
+        <p>Daily totals combine forecast snowfall over 24-hour periods ending at 11 PM MST on the date shown (midnight MDT the next day). Partial-day totals cover only available forecast hours, which may include elapsed hours, rather than the entire day. Circle sizes use unrounded totals.</p>
+        <p>Forecasts represent selected mountain points; snowfall varies with elevation and terrain.</p>
+      </details>
     </main>
     <footer>
+      <p>Conditions Set is a weather discovery tool for identifying snowfall opportunities across mountain areas, rather than providing detailed local forecasts.</p>
       <p id="attribution"></p>
     </footer>
   </div>
